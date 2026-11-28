@@ -8,7 +8,9 @@ import 'daily_times.dart';
 import 'db.dart';
 import 'l10n.dart';
 import 'live_page.dart';
+import 'export_page.dart';
 import 'log_page.dart';
+import 'sensor_picker.dart';
 import 'settings_page.dart';
 
 late final BleService ble;
@@ -88,23 +90,45 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
+    final gearBtn = IconButton(
+      tooltip: s.settings,
+      icon: const Icon(Icons.settings),
+      onPressed: () => Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const SettingsPage())),
+    );
+    // Log tab: whole-data export. Charts tab: filtered export. Not on Live.
+    final exportBtn = _tab == 0
+        ? null
+        : IconButton(
+            tooltip: s.export,
+            icon: const Icon(Icons.ios_share),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => _tab == 1
+                        ? const FullLogExportPage()
+                        : const ExportPage())),
+          );
     return Scaffold(
       appBar: AppBar(
         title: Text(s.appName),
+        // Export stays on the right of the gear in both directions: in Arabic
+        // the bar is mirrored, so the order is reversed.
         actions: [
-          IconButton(
-            tooltip: s.settings,
-            icon: const Icon(Icons.settings),
-            onPressed: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const SettingsPage())),
-          ),
+          for (final b in (s.ar ? [exportBtn, gearBtn] : [gearBtn, exportBtn]))
+            if (b != null) b,
         ],
       ),
       body: SafeArea(
-        child: IndexedStack(index: _tab, children: const [
-          LivePage(),
-          LogPage(),
-          ChartsPage(),
+        child: Column(children: [
+          const SensorBar(),
+          Expanded(
+            child: IndexedStack(index: _tab, children: const [
+              LivePage(),
+              LogPage(),
+              ChartsPage(),
+            ]),
+          ),
         ]),
       ),
       bottomNavigationBar: NavigationBar(

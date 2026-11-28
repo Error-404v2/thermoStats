@@ -12,7 +12,20 @@ import 'ui.dart' show Agg;
 
 /// Status is stored as a code + args so the UI can show it in any language.
 enum St { starting, permission, searching, listening, live, waitAdvert,
-  connecting, downloading, synced, refreshed, failed, scanError }
+  connecting, downloading, synced, refreshed, failed, scanError, off }
+
+/// A ThermoBeacon heard nearby (any of them, not only the selected one).
+class Nearby {
+  final String id;
+  int rssi;
+  DateTime seen;
+  Advert? adv;
+  Nearby(this.id, this.rssi, this.seen, this.adv);
+
+  /// Short label: the last two bytes of the MAC, e.g. "ThermoBeacon EE:FF".
+  static String label(String id) =>
+      'ThermoBeacon ${id.length > 5 ? id.substring(id.length - 5) : id}';
+}
 
 final _svc = Uuid.parse('ffe0');
 final _tx = Uuid.parse('fff5');
@@ -48,7 +61,75 @@ class BleService extends ChangeNotifier {
         St.refreshed => s.stRefreshed(stArgs[0]),
         St.failed => s.stFailed,
         St.scanError => s.stScanError,
+        St.off => s.stDisconnected,
       };
+
+  // ---- Sensor selection (the chip at the top of the app) ----
+  /// Every ThermoBeacon heard recently, keyed by id. Several phones can listen
+  /// to the same sensor at once; only the history download is one-at-a-time.
+  final Map<String, Nearby> nearby = {};
+  /// True after the user pressed Disconnect: don't auto-pick a sensor.
+  bool manualOff = false;
+  DateTime _nearbyNotified = DateTime(2000);
+
+  /// Nearby sensors heard in the last 2 minutes, strongest signal first.
+  List<Nearby> get nearbyList {
+    final now = DateTime.now();
+    final l = nearby.values
+        .where((n) => now.difference(n.seen).inSeconds < 120)
+        .toList()
+      ..sort((a, b) => b.rssi.compareTo(a.rssi));
+    return l;
+  }
+
+  /// Selected and heard within the last minute.
+  bool get connected => deviceId != null && _heardAt != null && !stale;
+
+  Future<void> selectDevice(String id) async {
+    if (id == deviceId) return;
+    deviceId = id;
+    manualOff = false;
+    await Db.setMeta('device', id);
+    await Db.setMeta('manualOff', '0');
+    _resetLive();
+    final n = nearby[id];
+    if (n?.adv != null) {
+      // Show the reading we already have for it straight away.
+      live = n!.adv;
+      liveAt = n.seen;
+      _heardAt = n.seen;
+      _set(St.live);
+    } else {
+      _set(St.listening);
+    }
+    await _refreshStats();
+    notifyListeners();
+    // Pull its history a moment later (needs a fresh broadcast first).
+    Future.delayed(const Duration(seconds: 3), sync);
+  }
+
+  /// Stop following the current sensor. Nearby sensors are still listed so
+  /// the user can connect to one again.
+  Future<void> disconnect() async {
+    deviceId = null;
+    manualOff = true;
+    await Db.setMeta('device', '');
+    await Db.setMeta('manualOff', '1');
+    _resetLive();
+    _set(St.off);
+    _dataVersion++;
+    notifyListeners();
+  }
+
+  void _resetLive() {
+    live = null;
+    liveAt = null;
+    _heardAt = null;
+    _bucket = -1;
+    _acc = Agg();
+    dbCount = 0;
+    firstTs = lastTs = null;
+  }
 
   void _set(St s, [List<int> args = const [], String? detail]) {
     st = s;
@@ -63,7 +144,9 @@ class BleService extends ChangeNotifier {
   int get dataVersion => _dataVersion;
 
   Future<void> start() async {
-    deviceId = await Db.getMeta('device');
+    final saved = await Db.getMeta('device');
+    deviceId = (saved == null || saved.isEmpty) ? null : saved; // '' = none
+    manualOff = await Db.getMeta('manualOff') == '1';
     interval = int.tryParse(await Db.getMeta('interval') ?? '') ?? 600;
     liveSec = int.tryParse(await Db.getMeta('liveSec') ?? '') ?? 5;
     if (!liveOptions.contains(liveSec)) liveSec = 5;
@@ -131,7 +214,11 @@ class BleService extends ChangeNotifier {
   void _startScan() {
     _scan?.cancel();
     _scan = null;
-    _set(deviceId == null ? St.searching : St.listening);
+    _set(deviceId != null
+        ? St.listening
+        : manualOff
+            ? St.off
+            : St.searching);
     notifyListeners();
     _listen(_mode);
   }
@@ -195,14 +282,37 @@ class BleService extends ChangeNotifier {
 
   Future<void> _onAdvert(DiscoveredDevice d) async {
     if (d.name != 'ThermoBeacon') return;
-    if (deviceId == null) {
-      deviceId = d.id;
-      await Db.setMeta('device', d.id);
-    }
-    if (d.id != deviceId) return;
     final a = parseAdvert(d.manufacturerData, d.rssi);
-    if (a == null) return;
     final now = DateTime.now();
+    // Remember every sensor in range for the picker.
+    final known = nearby[d.id];
+    if (known == null) {
+      nearby[d.id] = Nearby(d.id, d.rssi, now, a);
+    } else {
+      known
+        ..rssi = d.rssi
+        ..seen = now
+        ..adv = a ?? known.adv;
+    }
+    if (deviceId == null) {
+      if (manualOff) {
+        // Keep the picker fresh without rebuilding on every broadcast.
+        if (known == null ||
+            now.difference(_nearbyNotified).inSeconds >= 2) {
+          _nearbyNotified = now;
+          notifyListeners();
+        }
+        return;
+      }
+      deviceId = d.id; // first launch: follow the first sensor heard
+      await Db.setMeta('device', d.id);
+      await _refreshStats();
+    }
+    if (d.id != deviceId) {
+      if (known == null) notifyListeners(); // a new sensor appeared
+      return;
+    }
+    if (a == null) return;
     _heardAt = now;
     // The screen (and alerts) update every [liveSec] seconds; a pull-down or a
     // change of speed shows the next broadcast immediately.
@@ -419,13 +529,7 @@ class BleService extends ChangeNotifier {
     return Db.insertMissing(id, rs, iv ~/ 2);
   }
 
-  Future<void> forgetDevice() async {
-    deviceId = null;
-    live = null;
-    await Db.setMeta('device', '');
-    deviceId = null;
-    notifyListeners();
-  }
+  Future<void> forgetDevice() => disconnect();
 
   @override
   void dispose() {

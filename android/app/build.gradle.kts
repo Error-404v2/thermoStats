@@ -30,6 +30,12 @@ android {
         versionName = flutter.versionName
     }
 
+    // Android lint crashes on JDK 17 (needs Java 21 APIs: List.removeLast), so skip it on release builds.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

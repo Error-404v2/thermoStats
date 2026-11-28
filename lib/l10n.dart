@@ -130,6 +130,32 @@ class S {
   String get stStale => _('Not hearing the sensor. Is it nearby?',
       'لا يصل أي بث من الحساس، هل هو قريب؟');
   String get stScanError => _('Bluetooth scan error', 'خطأ في البحث عبر البلوتوث');
+  String get stDisconnected => _('Disconnected. Tap the sensor bar to connect.',
+      'غير متصل. اضغط على شريط الحساس للاتصال.');
+
+  // Sensor picker (top bar)
+  String get sensorNone => _('No sensor selected', 'لا يوجد حساس محدد');
+  String get connected => _('Connected', 'متصل');
+  String get notConnected => _('Not connected', 'غير متصل');
+  String get nearbySensors => _('Sensors nearby', 'الحساسات القريبة');
+  String get noNearby => _('No sensors heard yet. Make sure they are on and nearby.',
+      'لم يُسمع أي حساس بعد. تأكد من تشغيله وقربه.');
+  String get connect => _('Connect', 'اتصال');
+  String get disconnect => _('Disconnect', 'قطع الاتصال');
+  String get current => _('Current', 'الحالي');
+  String get sensorBar => _('Sensor', 'الحساس');
+  String get srcSensorOnly => _('Sensor history', 'تاريخ الحساس');
+  String get srcAllData => _('Recorded + sensor history', 'المسجّل + تاريخ الحساس');
+  String get fullLogHelp => _('Exports the whole log, every reading stored.',
+      'يصدّر السجل كاملًا، كل القراءات المخزّنة.');
+  String get colDay => _('Day', 'اليوم');
+  String get colDate => _('Date', 'التاريخ');
+  String get colClock => _('Time', 'الوقت');
+  String get allTimes => _('All times (full log)', 'كل الأوقات (السجل كامل)');
+  String get custom => _('Custom', 'مخصص');
+  String get exportFilterHelp => _(
+      'Uses the period and the times below. Remove every time to export all readings in the period.',
+      'يستخدم الفترة والأوقات أدناه. احذف كل الأوقات لتصدير كل القراءات في الفترة.');
 
   // Settings
   String get language => _('Language', 'اللغة');

@@ -6,6 +6,8 @@ import 'package:share_plus/share_plus.dart';
 
 import 'db.dart';
 import 'l10n.dart';
+import 'series.dart' show slotted;
+import 'ui.dart' show fmtClock;
 
 /// One requested time and what we found for it.
 class ExportRow {
@@ -80,19 +82,77 @@ Future<void> shareRows(List<ExportRow> rows, S s, {required bool excel}) async {
   await _write(head, data, excel, 'thermo_selected');
 }
 
-Future<void> shareAll(String dev, S s, {required bool excel}) async {
-  final rs = await Db.all(dev);
-  final head = [s.colTimeAll, s.colTemp, s.colHum, s.colSource];
+const _enDays = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday',
+  'Saturday', 'Sunday'];
+String _dayName(DateTime d, S s) => s.ar ? s.weekdays[d.weekday] : _enDays[d.weekday];
+String _date(DateTime d) =>
+    '${(d.year % 100).toString().padLeft(2, '0')}-${_2(d.month)}-${_2(d.day)}';
+
+/// Writes the values the chart shows for the period.
+///  * With times of day chosen: one row per day, Day | YY-MM-DD, then
+///    "<time> temp" and "<time> humidity" for each chosen time. A time with no
+///    reading within 15 minutes is left blank.
+///  * With no times (full log): one row per reading,
+///    Day | YY-MM-DD | HH:MM AM/PM | Temp | Humidity.
+Future<void> shareSeries(List<Reading> rs, List<int> minutes, S s,
+    {required bool excel, required String name}) async {
+  final List<String> head;
+  final List<List<String>> data;
+  if (minutes.isEmpty) {
+    head = [s.colDay, s.colDate, s.colClock, s.colTemp, s.colHum];
+    data = [
+      for (final r in rs)
+        [
+          _dayName(_dt(r.ts), s),
+          _date(_dt(r.ts)),
+          fmtClock(_dt(r.ts), s.ar),
+          r.t.toStringAsFixed(2),
+          r.h.toStringAsFixed(1)
+        ]
+    ];
+  } else {
+    String label(int m) => fmtClock(DateTime(2000, 1, 1, m ~/ 60, m % 60), s.ar);
+    head = [
+      s.colDay,
+      s.colDate,
+      for (final m in minutes) ...['${label(m)} ${s.colTemp}', '${label(m)} ${s.colHum}']
+    ];
+    final days = slotted(rs, minutes);
+    final keys = days.keys.toList()..sort();
+    data = [
+      for (final k in keys)
+        [
+          _dayName(_dt(k), s),
+          _date(_dt(k)),
+          for (final m in minutes) ...[
+            days[k]![m]?.t.toStringAsFixed(2) ?? '',
+            days[k]![m]?.h.toStringAsFixed(1) ?? '',
+          ]
+        ]
+    ];
+  }
+  await _write(head, data, excel, name);
+}
+
+/// Every stored reading. [sensorOnly] leaves out the readings the app
+/// recorded itself and keeps only what was downloaded from the sensor.
+Future<void> shareAll(String dev, S s,
+    {required bool excel, bool sensorOnly = false}) async {
+  var rs = await Db.all(dev);
+  if (sensorOnly) rs = rs.where((r) => !r.live).toList();
+  final head = [s.colDay, s.colDate, s.colClock, s.colTemp, s.colHum, s.colSource];
   final data = [
     for (final r in rs)
       [
-        _stamp(_dt(r.ts)),
+        _dayName(_dt(r.ts), s),
+        _date(_dt(r.ts)),
+        fmtClock(_dt(r.ts), s.ar),
         r.t.toStringAsFixed(2),
         r.h.toStringAsFixed(1),
         r.live ? s.srcApp : s.srcSensor
       ]
   ];
-  await _write(head, data, excel, 'thermo_all');
+  await _write(head, data, excel, sensorOnly ? 'thermo_sensor' : 'thermo_all');
 }
 
 Future<void> _write(List<String> head, List<List<String>> data, bool excel,

@@ -236,10 +236,6 @@ class _Header extends StatelessWidget {
           color: open ? cs.primary : cs.onSurface),
       _ => TextStyle(fontSize: 13, color: cs.onSurface),
     };
-    final sumStyle = tabular.copyWith(
-        fontSize: level == 0 ? 11.5 : 12.5,
-        fontWeight: level == 0 ? FontWeight.w600 : FontWeight.w400,
-        color: muted);
     final bg = level == 0
         ? cs.surfaceContainerHigh
         : level == 1
@@ -272,13 +268,11 @@ class _Header extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: Directionality(
                     textDirection: TextDirection.ltr,
-                    child: Text(
-                        '${agg.tAvg.toStringAsFixed(1)}°  '
-                        '${agg.tMin.toStringAsFixed(1)}–${agg.tMax.toStringAsFixed(1)}   '
-                        '${agg.hAvg.toStringAsFixed(0)}%  '
-                        '${agg.hMin.toStringAsFixed(0)}–${agg.hMax.toStringAsFixed(0)}',
-                        maxLines: 1,
-                        style: sumStyle),
+                    child: Text.rich(
+                        TextSpan(
+                            children: statSpans(agg, cs,
+                                size: level == 0 ? 11.5 : 12.5)),
+                        maxLines: 1),
                   ),
                 ),
               ),
@@ -313,7 +307,6 @@ class HourRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final a = agg;
     final st = tabular.copyWith(fontSize: 12.5);
-    final dim = st.copyWith(color: cs.onSurfaceVariant);
     return Container(
       padding: const EdgeInsetsDirectional.only(start: 40, end: 10),
       alignment: AlignmentDirectional.centerStart,
@@ -328,7 +321,7 @@ class HourRow extends StatelessWidget {
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: SizedBox(
-            width: 330,
+            width: 380,
             child: Row(children: [
               SizedBox(
                   width: 84,
@@ -339,22 +332,20 @@ class HourRow extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style: st.copyWith(color: cs.primary))),
               SizedBox(
-                  width: 84,
-                  child: Text(
-                      '${a.tMin.toStringAsFixed(1)}–${a.tMax.toStringAsFixed(1)}',
-                      textAlign: TextAlign.right,
-                      style: dim)),
+                  width: 110,
+                  child: Text.rich(
+                      TextSpan(children: statSpans(a, cs).sublist(1, 3)),
+                      textAlign: TextAlign.right)),
               SizedBox(
                   width: 46,
                   child: Text('${a.hAvg.toStringAsFixed(0)}%',
                       textAlign: TextAlign.right,
                       style: st.copyWith(color: cs.tertiary))),
               SizedBox(
-                  width: 66,
-                  child: Text(
-                      '${a.hMin.toStringAsFixed(0)}–${a.hMax.toStringAsFixed(0)}',
-                      textAlign: TextAlign.right,
-                      style: dim)),
+                  width: 84,
+                  child: Text.rich(
+                      TextSpan(children: statSpans(a, cs).sublist(5, 7)),
+                      textAlign: TextAlign.right)),
             ]),
           ),
         ),
